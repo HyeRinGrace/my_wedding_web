@@ -35,7 +35,7 @@ with db:
 app=FastAPI(docs_url=None,redoc_url=None,openapi_url=None)
 codes={}
 sessions={}
-
+# WOV
 @app.middleware('http')
 async def restrict(req:Request,call_next):
     if env.get('WEDDING_DATA') and req.url.path=='/api/instance':
