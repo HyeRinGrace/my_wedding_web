@@ -1,0 +1,16 @@
+.env
+data/
+node_modules/
+dist/
+__pycache__/
+.env.*
+!.env.example
+*.sqlite*
+*.xlsx
+*.code
+*.bundle
+*.zip
+.DS_Store
+*.pem
+*.key
+.venv/

@@ -1,0 +1,209 @@
+import {useState,useEffect,useRef,FormEvent} from 'react'
+import {createRoot} from 'react-dom/client'
+import './style.css'
+
+type Kind='event'|'task'|'expense'
+interface Item {id:number;kind:Kind;title:string;memo:string;date:string;endDate?:string;category:string;person:string;amount:number;done:boolean}
+interface State {role:string;brideName:string;groomName:string;wedding:string;items:Item[]}
+interface Sheet {name:string;rows:Record<string,Record<string,string|number>>;images:number[]}
+const won=(n:number)=>n.toLocaleString('ko-KR')+'원'
+const iso=(d:Date)=>[d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-')
+const lastDay=(i:Item)=>i.endDate||i.date
+const inMonth=(i:Item,month:string)=>i.kind==='event'&&!!i.date&&i.date.slice(0,7)<=month&&lastDay(i).slice(0,7)>=month
+const onDay=(i:Item,date:string)=>!!i.date&&i.date<=date&&date<=lastDay(i)
+function weekLayout(events:Item[],dates:string[],month:string){
+ const lanes:number[]=[]
+ const bars=events.flatMap(item=>{
+   const covered=dates.map((date,col)=>date.startsWith(month)&&onDay(item,date)?col:-1).filter(col=>col>=0)
+   if(!covered.length)return []
+   const start=covered[0],end=covered[covered.length-1]
+   return [{item,start,end,continuesLeft:item.date<dates[start],continuesRight:lastDay(item)>dates[end]}]
+ }).sort((a,b)=>a.start-b.start||b.end-a.end||a.item.id-b.item.id)
+ const placed=bars.map(bar=>{
+   const free=lanes.findIndex(end=>end<bar.start)
+   const lane=free<0?lanes.length:free
+   lanes[lane]=bar.end
+   return {...bar,lane}
+ })
+ return {bars:placed,count:Math.max(1,lanes.length)}
+}
+const period=(i:Item)=>{
+ if(!i.date)return '날짜 미정'
+ const end=lastDay(i)
+ if(end===i.date)return i.date.slice(5).replace('-','.')
+ const offset=i.date.slice(0,4)===end.slice(0,4)?5:0
+ return [i.date,end].map(d=>d.slice(offset).replaceAll('-','.')).join(' ~ ')
+}
+const today=iso(new Date())
+const cats=['웨딩홀','드레스','스튜디오','예복','기타','스드메','웨딩밴드','가전','가구','이사','청모','신혼여행']
+const people=['신부','신랑']
+const owners=[...people,'']
+const ownerColor=(person:string)=>person==='신부'?'bride':person==='신랑'?'groom':'green'
+const tone=(i:Item)=>i.kind==='event'||i.category==='청모'?ownerColor(i.person):''
+const labels={event:'일정',task:'준비 항목',expense:'지출'}
+const token=location.hash.slice(1)
+async function api(path:string,body?:unknown){
+ const res=await fetch('/api/'+path,body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{})
+ const json=await res.json()
+ if(!res.ok)throw Error(res.status===401?'401':typeof json.detail==='string'?json.detail:'입력 내용을 확인해 주세요.')
+ return json
+}
+function Bouquet(){
+ return <svg viewBox="0 0 260 190" aria-hidden="true" className="flowers">
+ {[[108,50,-38],[158,70,20],[199,36,42],[67,85,-57],[190,108,64]].map(([x,y,a],i)=><g key={i}>
+ <path d={`M130 190 Q${x+10} 135 ${x} ${y}`} fill="none" stroke="#969775" strokeWidth="2"/>
+ <g transform={`translate(${x} ${y}) rotate(${a})`}>
+ <path d="M0 68 Q-30 51 -21 28 Q0 43 0 68 M0 54 Q2 24 25 22 Q19 47 0 54" fill="#9b9e7c"/>
+ {Array.from({length:9},(_,j)=><ellipse key={j} rx="11" ry="20" cy="-13" transform={`rotate(${40*j})`} fill={i%2?'#f4ceb6':'#fffdf3'} stroke="#d6b79c" strokeWidth=".65"/>)}<circle r="8" fill="#c89459"/></g></g>)}
+ </svg>
+}
+function Login({refresh}:{refresh:()=>void}){
+ const [email,set]=useState(''),[sent,send]=useState(''),[error,fail]=useState(''),[busy,wait]=useState(false)
+ async function submit(e:FormEvent<HTMLFormElement>){
+ e.preventDefault();wait(true);fail('')
+ const code=String(new FormData(e.currentTarget).get('code')||'')
+ try{const r=await api('login',{token,email,code})
+ if(r.ok)refresh()
+ else send(r.local?'로컬 테스트 코드 파일 · data/'+r.role+'.code':'이메일로 코드를 보냈어요. 5분 안에 입력해 주세요.')
+ }catch(e){fail((e as Error).message)}finally{wait(false)}
+ }
+ return <main className="login"><form onSubmit={submit}><Bouquet/><em>Our Vows</em><h1>우리의 결혼 준비</h1>
+ <p>{token?'두 분이 함께 쓰는 작은 웨딩 플래너예요.':'발급받은 초대 링크로 열어 주세요.'}</p>
+ <label>이메일<input required type="email" placeholder="초대받은 이메일 주소" readOnly={!!sent} value={email} onChange={e=>set(e.target.value)}/></label>
+ {sent&&<><small>{sent}</small><label>인증 코드<input name="code" autoFocus required pattern="[0-9]{6}" inputMode="numeric" placeholder="숫자 6자리"/></label></>}
+ {error&&<p role="alert">{error}</p>}
+ <button className="primary" disabled={busy||!token}>{busy?'확인 중…':sent?'입장하기':'인증 코드 받기'}</button>
+ {sent&&<button type="button" onClick={()=>{send('');fail('')}}>이메일 변경 · 다시 받기</button>}</form></main>
+}
+
+function Archive(){
+ const [sheets,set]=useState<Sheet[]>([]),[index,pick]=useState(0)
+ useEffect(()=>{api('source').then(set).catch(()=>alert('자료를 불러올 수 없습니다.'))},[])
+ const s=sheets[index]
+ const cols=s?Array.from(new Set(Object.values(s.rows).flatMap(r=>Object.keys(r)))).sort():[]
+ return <section><header><h2>원본 자료</h2><a href="/api/file/0">엑셀 다운로드 ↓</a></header>
+ <select aria-label="시트 선택" value={index} onChange={e=>pick(+e.target.value)}>{sheets.map((v,i)=><option key={i} value={i}>{v.name}</option>)}</select>
+ <p>가져온 시점의 자료입니다. 앱에서 변경한 내용은 별도로 저장됩니다.</p>
+ {s&&<><div className="scroll"><table><tbody>{Object.entries(s.rows).map(([n,row])=><tr key={n}><th>{n}</th>{cols.map(c=><td key={c}>{typeof row[c]==='number'?row[c].toLocaleString():row[c]}</td>)}</tr>)}</tbody></table></div>
+ {s.images.map(i=><a key={i} href={'/api/file/'+i} target="_blank"><img alt={s.name+' 자료 '+i} src={'/api/file/'+i}/></a>)}</>}
+ </section>
+}
+function openEditor(dialog:HTMLDialogElement|null){
+ if(dialog && !dialog.open) dialog.showModal()
+}
+
+function App(){
+ const [data,set]=useState<State|null>(null),[err,fail]=useState(''),[tab,go]=useState(0),[draft,edit]=useState<Item|null>(null),[busy,wait]=useState(false)
+ const [month,move]=useState(today.slice(0,7)),[filter,choose]=useState('')
+ const serial=useRef(0)
+ async function refresh(){
+ const n=++serial.current
+ try{const v=await api('state');if(n===serial.current){set(v);fail('')}}catch(e){if((e as Error).message==='401')set(null);else fail('연결을 확인하고 있어요.')}
+ }
+ useEffect(()=>{refresh()},[])
+ useEffect(()=>{if(data){const timer=setInterval(refresh,1500);return ()=>clearInterval(timer)}},[!!data])
+ if(!data)return <Login refresh={refresh}/>
+ const {role,items,brideName,groomName,wedding}=data
+ const nameOf=(person:string)=>person==='신부'?brideName:person==='신랑'?groomName:'함께'
+ const tasks=items.filter(i=>i.kind==='task').reverse(),done=tasks.filter(t=>t.done).length
+ const events=items.filter(i=>inMonth(i,month)).sort((a,b)=>a.date.localeCompare(b.date))
+ const pending=items.filter(i=>i.kind==='event'&&!i.date)
+ const expenses=items.filter(i=>i.kind==='expense')
+ const sum=(cat='')=>expenses.reduce((s,i)=>s+(!cat||i.category===cat?i.amount:0),0)
+ const [year,m]=month.split('-').map(Number)
+ const first=new Date(year,m-1,1).getDay()
+ const days=Math.ceil((first+new Date(year,m,0).getDate())/7)*7
+ const left=Math.round((Date.parse(wedding)-Date.parse(today))/86400000)
+ function add(kind:Kind,date=today){edit({kind,date,id:0,title:'',memo:'',category:kind==='event'?'예약':filter||cats[0],amount:0,person:role,done:false})}
+ async function deleteEvent(item:Item){
+ if(busy||!window.confirm(period(item)+' · '+item.title+'\n두 사람의 달력에서 이 일정을 삭제할까요? 지출 내역은 유지됩니다.'))return
+ wait(true)
+ try{
+ const updated=await api('events/'+item.id+'/delete',{})
+ serial.current++
+ set(updated)
+ edit(null)
+ }catch(e){alert((e as Error).message)}finally{wait(false)}
+ }
+ async function save(item:Item){
+ if(busy)return
+ wait(true)
+ try{const v=await api('save',item);serial.current++;set(v);edit(null)
+ if(item.kind==='event'&&item.date&&!inMonth(item,month))move(item.date.slice(0,7))
+ if(item.kind==='expense'&&filter)choose(item.category)
+ }catch(e){alert((e as Error).message)}finally{wait(false)}
+ }
+ const totals=<div className="totals">{people.map(person=><div key={person} className={person==='신부'?'bride':'groom'}><span>{nameOf(person)} 청모</span><b>{won(expenses.filter(i=>i.category==='청모'&&i.person===person).reduce((n,i)=>n+i.amount,0))}</b></div>)}</div>
+ const eventRows=(rows:Item[])=>rows.map(i=><button className="row" key={i.id} onClick={()=>edit(i)}>
+ <b className="period">{period(i)}</b><div><small className={'tag '+tone(i)}>{nameOf(i.person)} · {i.category}</small>{i.title}<small>{i.memo}</small></div><span className="edit">수정</span></button>)
+ const expenseRows=(rows:Item[])=>rows.map(i=><div className="row expenseRow" key={i.id}>
+ <div>{i.title}<small className={tone(i)}>{i.category} · {i.category==='청모'?nameOf(i.person):i.person}{tab===2&&i.memo?' · '+i.memo:''}</small></div>
+ <b>{won(i.amount)}</b>
+ <button type="button" className="edit" aria-label={i.title+' '+won(i.amount)+' 지출 수정'} onClick={()=>edit(i)}>수정</button>
+ </div>)
+ const checklist=<section><header><h2>준비 체크리스트</h2><button onClick={()=>add('task')}>＋ 항목 추가</button></header>
+ <header><small>완료 {done} / {tasks.length}</small><b>{Math.round(done/tasks.length*100)}%</b></header><progress max={tasks.length} value={done}/>
+ {tasks.map(t=><label key={t.id} className="check"><input type="checkbox" checked={t.done} disabled={busy} onChange={()=>save({...t,done:!t.done})}/><span>{t.title}<small>{t.memo}</small></span></label>)}</section>
+ return <><nav><em>Our Vows</em><div>{['대시보드','체크리스트','지출 내역','원본 자료'].map((t,i)=><button key={i} className={tab===i?'active':''} onClick={()=>go(i)}>{t}</button>)}</div>
+ <button onClick={async()=>{await api('logout',{});location.reload()}}>{role} · 나가기</button></nav>
+ <main className="layout"><div className="content">
+ {err&&<p>{err}</p>}
+ {tab===0?<><div className="hero"><Bouquet/><small>OUR WEDDING DAY　 /　 {wedding.replaceAll('-','. ')}</small><h1>{groomName}와 {brideName}의 결혼 준비</h1><strong>{left===0?'D-DAY':left>0?'D−'+left:'D+'+(-left)}</strong></div>
+ <section><header><div><button aria-label="이전 달" onClick={()=>move(iso(new Date(year,m-2,1)).slice(0,7))}>‹</button><h2>{year}년 {m}월</h2><button aria-label="다음 달" onClick={()=>move(iso(new Date(year,m,1)).slice(0,7))}>›</button></div>
+ <div><button onClick={()=>move(today.slice(0,7))}>오늘</button><button className="primary" onClick={()=>add('event',month===today.slice(0,7)?today:month+'-01')}>＋ 일정 추가</button></div></header>
+ <div className="legend">{owners.map(p=><span key={p} className={ownerColor(p)}>{nameOf(p)}</span>)}</div>
+ <div className="grid">{[...'일월화수목금토'].map(d=><small key={d}>{d}</small>)}
+ {Array.from({length:days/7},(_,week)=>{
+ const dates=Array.from({length:7},(_,col)=>iso(new Date(year,m-1,week*7+col-first+1)))
+ const {bars,count}=weekLayout(events,dates,month)
+ return <div className="week" key={dates[0]} style={{gridTemplateRows:'34px repeat('+count+', auto) 6px'}}>
+ {dates.map((date,col)=><button key={date} style={{gridColumn:col+1}}
+ className={'day '+(date.startsWith(month)?'':'muted ')+(today===date?'today':'')}
+ aria-label={date+' 일정 추가'} onClick={()=>add('event',date)}><span>{+date.slice(-2)}</span></button>)}
+ {bars.map(({item:i,start,end,lane,continuesLeft,continuesRight})=>{
+ const label=nameOf(i.person)+(i.category==='청모'?' 청모':'')+' · '+i.title
+ const description=period(i)+' · '+label+' 수정'
+ return <button key={i.id} type="button" style={{gridColumn:(start+1)+' / '+(end+2),gridRow:lane+2}}
+ className={'chip '+tone(i)+(continuesLeft?' fromPrev':'')+(continuesRight?' toNext':'')}
+ title={description} aria-label={description} onClick={()=>edit(i)}>
+ <span>{label}</span></button>
+ })}
+ </div>})}</div>
+ <small className="hint">날짜를 누르면 일정을 추가하고, 일정 이름을 누르면 수정할 수 있어요.</small></section>
+ <section><h2>{m}월 일정 · {events.length}</h2>{!events.length&&<p>달력에서 날짜를 눌러 첫 일정을 추가해 보세요.</p>}
+ {eventRows(events)}
+ {pending.length>0&&<details><summary>날짜 미정 · {pending.length}건</summary>{eventRows(pending)}</details>}
+ </section>{checklist}</>:tab===1?checklist:tab===2?<section><header><h2>지출 내역</h2><button onClick={()=>add('expense')}>＋ 지출 추가</button></header>
+ <select value={filter} aria-label="항목별 보기" onChange={e=>choose(e.target.value)}><option value="">전체</option>{cats.map(c=><option key={c}>{c}</option>)}</select>
+ <p>결제 완료액과 청모 비용 기준입니다. 이사·청소를 포함하며 신혼여행 상세표는 중복 합산하지 않습니다.</p>
+ {(!filter||filter==='청모')&&totals}
+ {expenseRows(expenses.filter(i=>!filter||i.category===filter))}</section>:<Archive/>}
+ </div>
+ <aside><section><header><h2>예산 요약</h2><small>총 지출액</small></header><h1>{won(sum())}</h1><button className="primary" onClick={()=>add('expense')}>＋ 지출 추가</button>
+ <h3>항목별 지출</h3>{cats.map((c,i)=><button key={c} className="cat" onClick={()=>{choose(c);go(2);window.scrollTo(0,0)}}><i style={{background:['#bc795e','#dbac93','#989e80','#af9480','#d4b874'][i%5]}}/>{c}<b>{won(sum(c))}</b></button>)}
+ {totals}<header><h3>최근 입력</h3><button onClick={()=>{choose('');go(2)}}>전체 보기 ›</button></header>{expenseRows(expenses.slice(0,3))}</section></aside></main>
+ {draft&&<dialog ref={openEditor} aria-labelledby="editorTitle" onCancel={()=>edit(null)}>
+ <header><h2 id="editorTitle">{labels[draft.kind]} {draft.id?'수정':'추가'}</h2><button type="button" onClick={()=>edit(null)}>닫기 ×</button></header>
+ <form onSubmit={e=>{e.preventDefault();const f=new FormData(e.currentTarget);save({...draft,...Object.fromEntries(f),amount:Number(f.get('amount'))})}}>
+ {draft.kind==='event'&&<>
+ <div className="dateFields">
+ <label>시작일<input type="date" name="date" value={draft.date} required={draft.category!=='청모'||!!draft.endDate} onChange={e=>edit({...draft,date:e.target.value})}/></label>
+ <label>종료일 (선택)<input type="date" name="endDate" min={draft.date||undefined} value={draft.endDate||''} onChange={e=>edit({...draft,endDate:e.target.value})}/></label>
+ </div>
+ <small>{draft.endDate&&draft.date&&draft.endDate<draft.date?'종료일은 시작일과 같거나 이후여야 해요.':'종료일을 비우면 하루 일정으로 저장돼요.'}</small>
+ </>}
+ <label>{draft.kind==='expense'?'내역':'제목'}<input autoFocus name="title" required maxLength={160} defaultValue={draft.title}/></label>
+ {draft.kind!=='task'&&<label>{draft.kind==='event'?'유형':'항목'}<select name="category" value={draft.category} onChange={e=>edit({...draft,category:e.target.value})}>{(draft.kind==='event'?['청모','예약','피팅','촬영','본식','결제','신혼여행','기타']:cats).map(c=><option key={c}>{c}</option>)}</select></label>}
+ {draft.kind==='event'&&draft.category==='청모'&&<small>두 날짜를 모두 비우면 날짜 미정으로 저장돼요.</small>}
+ {draft.kind==='event'&&<fieldset className="owners"><legend>담당자</legend>
+ {owners.map(p=><label className={ownerColor(p)} key={p}><input type="radio" name="person" value={p} checked={(draft.person||'')===p} onChange={()=>edit({...draft,person:p})}/>{nameOf(p)}</label>)}
+ </fieldset>}
+ {draft.kind==='expense'&&<label>{draft.category==='청모'?'누구의 청모인가요?':'입력자'}<select name="person" required value={draft.person} onChange={e=>edit({...draft,person:e.target.value})}>
+ {items.some(i=>i.id===draft.id&&i.person==='원본')&&<option value="원본" disabled={draft.category==='청모'}>{draft.category==='청모'?'청모 주인공을 선택하세요':'원본'}</option>}
+ {people.map(p=><option key={p} value={p}>{nameOf(p)} ({p})</option>)}</select></label>}
+ {draft.kind==='expense'&&<><label>금액 (원)<input type="number" name="amount" defaultValue={draft.amount||undefined} min="1" max="99999999999" required/></label></>}
+ <label>메모<textarea name="memo" maxLength={3000} defaultValue={draft.memo}/></label><button disabled={busy||(draft.kind==='expense'&&draft.category==='청모'&&draft.person==='원본')} className="primary">저장하기</button>
+ {draft.kind==='event'&&draft.id>0&&<button className="removeEvent" type="button" disabled={busy} onClick={()=>deleteEvent(draft)}>일정 삭제</button>}</form></dialog>}
+ </>
+}
+createRoot(document.getElementById('root')!).render(<App/>)

@@ -1,0 +1,24 @@
+services:
+  - type: web
+    name: our-vows
+    runtime: docker
+    region: singapore
+    plan: starter
+    healthCheckPath: /health
+    disk:
+      name: wedding
+      mountPath: /var/data
+      sizeGB: 1
+    envVars:
+      - key: BRIDE
+        sync: false
+      - key: GROOM
+        sync: false
+      - key: SMTP_USER
+        sync: false
+      - key: SMTP_PASSWORD
+        sync: false
+      - key: SMTP_HOST
+        value: smtp.gmail.com
+      - key: TRANSFER_KEY
+        generateValue: true
