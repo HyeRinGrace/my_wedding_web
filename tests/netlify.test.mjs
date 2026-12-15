@@ -1,13 +1,11 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {createHash} from 'node:crypto'
 import handler from '../netlify/functions/api.mjs'
 
 test('Netlify API with in-memory Supabase responses',async t=>{
   process.env.SUPABASE_URL='https://example.supabase.co'
   process.env.SUPABASE_SECRET_KEY='sb_secret_mock'
-  const invite=createHash('sha256').update('invitation').digest('hex')
-  const config={bride:'a@example.org',groom:'b@example.org',invite,brideName:'A',groomName:'B',wedding:'2027-01-23'}
+  const config={bride:'a@example.org',groom:'b@example.org',brideName:'A',groomName:'B',wedding:'2027-01-23'}
   const data=[{id:0,kind:'config',body:config},{id:-1,kind:'source',body:[{name:'자료'}]},
     {id:-2,kind:'file',body:{content:Buffer.from('file').toString('base64')}},
     {id:1,kind:'expense',body:{title:'홀',category:'웨딩홀',amount:100,person:'원본'}}]
@@ -51,12 +49,20 @@ test('Netlify API with in-memory Supabase responses',async t=>{
     return response
   }
   for(const path of ['source','file/0','state'])await call(path,null,'',401)
-  const login={email:config.bride,token:'invitation'}
-  await call('login',{...login,token:'bad'},'',403)
+  const login={email:config.bride}
+  process.env.SUPABASE_SECRET_KEY='sb_publishable_mock'
+  assert.match((await (await call('login',login,'',503)).json()).detail,/SUPABASE_SECRET_KEY/)
+  process.env.SUPABASE_SECRET_KEY='sb_secret_mock'
+  process.env.SUPABASE_URL='invalid'
+  assert.match((await (await call('login',login,'',503)).json()).detail,/SUPABASE_URL/)
+  process.env.SUPABASE_URL='https://example.supabase.co'
+  await call('login',{email:'x@example.org',code:'123456',token:'legacy'},'',403)
   await call('login',{...login,email:'x@example.org'},'',403)
   assert.equal(otpCount,0)
   await call('login',login)
-  assert.equal(otpCount,1)
+  await call('login',{email:config.groom,token:'legacy'})
+  assert.equal(otpCount,2)
+  assert.equal(sessions.size,0)
   await call('login',{...login,code:'222222'},'',400)
   async function enter(email){
     const response=await call('login',{...login,email,code:'123456'})

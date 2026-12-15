@@ -49,7 +49,6 @@ async def restrict(req:Request,call_next):
     return res
 
 class Login(BaseModel):
-    token:str
     email:str
     code:str=''
 
@@ -66,7 +65,7 @@ def login(body:Login,res:Response,req:Request):
                 sessions.clear()
                 local = False
     email=body.email.strip().lower()
-    if not secrets.compare_digest(body.token.encode(),invite.encode()) or email not in people: raise HTTPException(403,'초대 링크와 등록 이메일을 확인해 주세요.')
+    if email not in people: raise HTTPException(403,'등록된 이메일 주소를 확인해 주세요.')
     now=time.time()
     with lock:
         code,issued,tries=codes.get(email,('',0,0))
@@ -186,7 +185,7 @@ def run():
     import uvicorn
 
     host, port = '127.0.0.1', 8123
-    url = f'http://{host}:{port}/#{invite}'
+    url = f'http://{host}:{port}/'
     with socket.socket() as listener:
         listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         try:

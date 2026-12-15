@@ -16,8 +16,10 @@ function check(condition,status=400,message='입력 내용을 확인해 주세�
   if(!condition) throw new ApiError(status,message)
 }
 async function remote(path,method='GET',data,prefer='') {
-  const {SUPABASE_URL:url,SUPABASE_SECRET_KEY:key}=process.env
-  check(/^https:\/\/[a-z0-9-]+\.supabase\.co\/?$/.test(url)&&key?.startsWith('sb_secret_'),503,'배포 설정을 확인해 주세요.')
+  const url=process.env.SUPABASE_URL?.trim()
+  const key=process.env.SUPABASE_SECRET_KEY?.trim()
+  check(/^https:\/\/[a-z0-9-]+\.supabase\.co\/?$/.test(url),503,'Netlify의 SUPABASE_URL 설정을 확인해 주세요.')
+  check(key?.startsWith('sb_secret_'),503,'Netlify의 SUPABASE_SECRET_KEY 설정을 확인해 주세요.')
   const headers={apikey:key,'Content-Type':'application/json'}
   if(prefer) headers.Prefer=prefer
   const res=await fetch(url.replace(/\/$/,'')+path,{
@@ -25,6 +27,8 @@ async function remote(path,method='GET',data,prefer='') {
   })
   if(!res.ok){
     if(res.status===429) throw new ApiError(429,'잠시 후 인증 코드를 다시 요청해 주세요.')
+    if(res.status===401) throw new ApiError(503,'Supabase 프로젝트 주소와 비밀키가 일치하는지 확인해 주세요.')
+    if(path==='/auth/v1/otp') throw new ApiError(503,'인증 메일을 보내지 못했어요. Supabase의 이메일 계정과 SMTP 설정을 확인해 주세요.')
     if(path==='/auth/v1/verify') throw new ApiError(400,'인증 코드가 만료되었거나 일치하지 않아요.')
     throw new ApiError(503,'서버 설정과 연결을 확인해 주세요.')
   }
@@ -38,12 +42,12 @@ async function record(id) {
   check(row,503,'데이터 이전을 먼저 완료해 주세요.')
   return row.body
 }
-async function login({email,token,code=''}) {
-  check(typeof email==='string'&&typeof token==='string'&&typeof code==='string')
+async function login({email,code=''}) {
+  check(typeof email==='string'&&typeof code==='string')
   email=email.toLowerCase().trim()
   const settings=await record(0)
   const role=email===settings.bride?'신부':email===settings.groom?'신랑':null
-  check(role&&digest(token)===settings.invite,403,'초대 링크와 등록 이메일을 확인해 주세요.')
+  check(email&&role,403,'등록된 이메일 주소를 확인해 주세요.')
   if(!code){
     await remote('/auth/v1/otp','POST',{email,create_user:false})
     return json({local:false,role})

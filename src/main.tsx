@@ -41,9 +41,8 @@ const owners=[...people,'']
 const ownerColor=(person:string)=>person==='신부'?'bride':person==='신랑'?'groom':'green'
 const tone=(i:Item)=>i.kind==='event'||i.category==='청모'?ownerColor(i.person):''
 const labels={event:'일정',task:'준비 항목',expense:'지출'}
-const token=location.hash.slice(1)
 async function api(path:string,body?:unknown){
- const res=await fetch('/api/'+path,body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{})
+ const res=await fetch('/api/'+path,body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),signal:path==='login'?AbortSignal.timeout(20000):undefined}:{})
  const json=await res.json().catch(()=>{throw Error('API 연결을 확인해 주세요.')})
  if(!res.ok)throw Error(res.status===401?'401':typeof json.detail==='string'?json.detail:'입력 내용을 확인해 주세요.')
  return json
@@ -60,20 +59,26 @@ function Bouquet(){
 function Login({refresh}:{refresh:()=>void}){
  const [email,set]=useState(''),[sent,send]=useState(''),[error,fail]=useState(''),[busy,wait]=useState(false)
  async function submit(e:FormEvent<HTMLFormElement>){
- e.preventDefault();wait(true);fail('')
+ e.preventDefault()
+ if(busy)return
+ if(!e.currentTarget.checkValidity()){fail(sent?'인증 코드 숫자를 확인해 주세요.':'이메일 주소를 정확히 입력해 주세요.');return}
+ wait(true);fail('')
  const code=String(new FormData(e.currentTarget).get('code')||'')
- try{const r=await api('login',{token,email,code})
+ try{const r=await api('login',{email:email.trim(),code})
  if(r.ok)refresh()
  else send(r.local?'로컬 테스트 코드 파일 · data/'+r.role+'.code':'이메일로 보낸 인증 코드를 입력해 주세요.')
- }catch(e){fail((e as Error).message)}finally{wait(false)}
+ }catch(e){
+ const error=e as Error
+ fail(error.name==='TimeoutError'?'서버 응답이 늦어지고 있어요. 메일함을 확인한 뒤 다시 시도해 주세요.':error.name==='TypeError'?'서버에 연결할 수 없어요. 인터넷 연결을 확인해 주세요.':error.message)
+ }finally{wait(false)}
  }
- return <main className="login"><form onSubmit={submit}><Bouquet/><em>Our Vows</em><h1>우리의 결혼 준비</h1>
- <p>{token?'두 분이 함께 쓰는 작은 웨딩 플래너예요.':'발급받은 초대 링크로 열어 주세요.'}</p>
- <label>이메일<input required type="email" placeholder="초대받은 이메일 주소" readOnly={!!sent} value={email} onChange={e=>set(e.target.value)}/></label>
+ return <main className="login"><form noValidate onSubmit={submit}><Bouquet/><em>Our Vows</em><h1>우리의 결혼 준비</h1>
+ <p>등록된 두 분의 이메일로만 입장할 수 있어요.</p>
+ <label>이메일<input required type="email" placeholder="등록한 이메일 주소" readOnly={busy||!!sent} value={email} onChange={e=>set(e.target.value)}/></label>
  {sent&&<><small>{sent}</small><label>인증 코드<input name="code" autoFocus required pattern="[0-9]{6,10}" autoComplete="one-time-code" inputMode="numeric" placeholder="이메일로 받은 숫자"/></label></>}
  {error&&<p role="alert">{error}</p>}
- <button className="primary" disabled={busy||!token}>{busy?'확인 중…':sent?'입장하기':'인증 코드 받기'}</button>
- {sent&&<button type="button" onClick={()=>{send('');fail('')}}>이메일 변경 · 다시 받기</button>}</form></main>
+ <button className="primary" disabled={busy}>{busy?(sent?'확인 중…':'발송 중…'):sent?'입장하기':'인증 코드 받기'}</button>
+ {sent&&<button type="button" disabled={busy} onClick={()=>{send('');fail('')}}>이메일 변경 · 다시 받기</button>}</form></main>
 }
 
 function Archive(){

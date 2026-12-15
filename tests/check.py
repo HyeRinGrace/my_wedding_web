@@ -28,11 +28,11 @@ async def check():
         await call('/')
         for url in ('/api/state','/api/source','/api/file/1'):await call(url,status=401)
         await call('/data/source.xlsx',status=404)
-        await call('/api/login',dict(email='x@example.com',token=a.invite),status=403)
+        await call('/api/login',dict(email='x@example.com'),status=403)
         users=[]
         for email,role in a.people.items():
-            body=dict(email=email,token=a.invite)
-            await call('/api/login',dict(body,token='bad'),status=403)
+            body=dict(email=email)
+            await call('/api/login',dict(body,code='111111'),status=400)
             await call('/api/login',body)
             body['code']=(a.root/(role+'.code')).read_text()
             sid,_=await call('/api/login',body)
