@@ -44,7 +44,7 @@ const labels={event:'일정',task:'준비 항목',expense:'지출'}
 const token=location.hash.slice(1)
 async function api(path:string,body?:unknown){
  const res=await fetch('/api/'+path,body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{})
- const json=await res.json()
+ const json=await res.json().catch(()=>{throw Error('API 연결을 확인해 주세요.')})
  if(!res.ok)throw Error(res.status===401?'401':typeof json.detail==='string'?json.detail:'입력 내용을 확인해 주세요.')
  return json
 }
@@ -64,13 +64,13 @@ function Login({refresh}:{refresh:()=>void}){
  const code=String(new FormData(e.currentTarget).get('code')||'')
  try{const r=await api('login',{token,email,code})
  if(r.ok)refresh()
- else send(r.local?'로컬 테스트 코드 파일 · data/'+r.role+'.code':'이메일로 코드를 보냈어요. 5분 안에 입력해 주세요.')
+ else send(r.local?'로컬 테스트 코드 파일 · data/'+r.role+'.code':'이메일로 보낸 인증 코드를 입력해 주세요.')
  }catch(e){fail((e as Error).message)}finally{wait(false)}
  }
  return <main className="login"><form onSubmit={submit}><Bouquet/><em>Our Vows</em><h1>우리의 결혼 준비</h1>
  <p>{token?'두 분이 함께 쓰는 작은 웨딩 플래너예요.':'발급받은 초대 링크로 열어 주세요.'}</p>
  <label>이메일<input required type="email" placeholder="초대받은 이메일 주소" readOnly={!!sent} value={email} onChange={e=>set(e.target.value)}/></label>
- {sent&&<><small>{sent}</small><label>인증 코드<input name="code" autoFocus required pattern="[0-9]{6}" inputMode="numeric" placeholder="숫자 6자리"/></label></>}
+ {sent&&<><small>{sent}</small><label>인증 코드<input name="code" autoFocus required pattern="[0-9]{6,10}" autoComplete="one-time-code" inputMode="numeric" placeholder="이메일로 받은 숫자"/></label></>}
  {error&&<p role="alert">{error}</p>}
  <button className="primary" disabled={busy||!token}>{busy?'확인 중…':sent?'입장하기':'인증 코드 받기'}</button>
  {sent&&<button type="button" onClick={()=>{send('');fail('')}}>이메일 변경 · 다시 받기</button>}</form></main>
@@ -98,10 +98,17 @@ function App(){
  const serial=useRef(0)
  async function refresh(){
  const n=++serial.current
- try{const v=await api('state');if(n===serial.current){set(v);fail('')}}catch(e){if((e as Error).message==='401')set(null);else fail('연결을 확인하고 있어요.')}
+ try{const v=await api('state');if(n===serial.current){set(v);fail('')}}catch(e){if(n!==serial.current)return;if((e as Error).message==='401'){edit(null);set(null);}else fail('연결을 확인하고 있어요.')}
  }
  useEffect(()=>{refresh()},[])
- useEffect(()=>{if(data){const timer=setInterval(refresh,1500);return ()=>clearInterval(timer)}},[!!data])
+ useEffect(()=>{
+ if(!data)return
+ const sync=()=>{if(!document.hidden)void refresh()}
+ const local=['localhost','127.0.0.1'].includes(location.hostname)
+ const timer=setInterval(sync,local?1500:15000)
+ document.addEventListener('visibilitychange',sync)
+ return ()=>{clearInterval(timer);document.removeEventListener('visibilitychange',sync)}
+ },[!!data])
  if(!data)return <Login refresh={refresh}/>
  const {role,items,brideName,groomName,wedding}=data
  const nameOf=(person:string)=>person==='신부'?brideName:person==='신랑'?groomName:'함께'

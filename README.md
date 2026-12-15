@@ -1,8 +1,41 @@
 # Our Vows
 
-두 사람의 결혼 준비 앱입니다. React 화면과 FastAPI를 한 서버에서 실행하며 DB와 엑셀은 비공개 디스크에 보관합니다.
+두 사람이 초대 링크와 이메일 코드로 접속하는 결혼 준비 앱입니다. 온라인 버전은 Netlify에서 화면과 API를 함께 실행하고 Supabase에서 인증과 자료 저장을 담당합니다. Mac에서 사용하던 FastAPI와 SQLite도 그대로 사용할 수 있습니다.
 
-## 기존 Mac에서 처음 배포하기
+## Netlify와 Supabase에 처음 배포하기
+
+1. **GitHub**에서 비공개 저장소의 main에 이번 변경을 올리세요. GitHub Desktop에서 변경 파일을 확인하고 Commit to main, Push origin을 누르면 됩니다. data 폴더와 .env는 올리지 마세요.
+2. [Supabase 새 프로젝트](https://supabase.com/dashboard/new)를 결혼 앱 전용으로 만드세요. SQL Editor에서 [setup.sql](supabase/setup.sql) 전체를 실행하세요. Data API는 켜 두고 RLS는 해제하지 마세요.
+3. **Supabase Authentication**에서 이메일 로그인을 켜고 일반 회원가입과 익명 로그인을 끄세요. [SMTP 설정](https://supabase.com/docs/guides/auth/auth-smtp)에서 Custom SMTP를 켜고 기존 Mac .env에 있는 SMTP_USER를 발신 주소와 사용자 이름에, SMTP_PASSWORD를 비밀번호에 넣으세요. 호스트 smtp.gmail.com, 포트 465, 발신 이름 Our Vows를 사용하세요. Google에서 앱 비밀번호를 다시 발급했다면 최신 값으로 입력하세요. [Email Templates](https://supabase.com/docs/guides/auth/auth-email-passwordless)의 Magic Link 본문은 아래처럼 코드가 보이도록 저장하세요.
+
+   ```html
+   <p>Our Vows 인증 코드 <strong>{{ .Token }}</strong></p>
+   ```
+
+4. [Netlify](https://app.netlify.com/)에서 Import an existing project로 GitHub 저장소와 main을 선택하세요. 빌드 설정은 netlify.toml을 사용합니다. dist 폴더만 드래그하면 API가 빠집니다. 아래 두 값을 환경변수로 설정하고 배포하세요. 설정 후에는 다시 배포해야 반영됩니다.
+
+   | 변수 | Supabase에서 가져올 값 |
+   |---|---|
+   | SUPABASE_URL | Project URL, https://프로젝트ID.supabase.co 형식 |
+   | SUPABASE_SECRET_KEY | Settings → API Keys의 Secret key, sb_secret_로 시작하는 값 |
+
+   키는 서버 전용입니다. VITE_ 접두사를 붙이거나 코드에 넣지 마세요. 전용 프로젝트의 운영 배포에서만 사용하고 신뢰할 수 없는 미리보기 배포에는 공유하지 마세요.
+
+5. **자료 이전**은 기존 자료가 있는 Mac에서 한 번만 진행합니다. 로컬 편집을 멈추고 Supabase이전.command를 더블클릭하세요. 위 Project URL, 배포된 https://이름.netlify.app 주소, YES, Supabase Secret key 순서로 입력하세요. 비밀번호를 포함한 .env 전체는 전송하지 않습니다. 두 이메일을 인증 계정으로 등록하고 엑셀과 이미지, 일정·지출·체크리스트를 한 트랜잭션으로 저장합니다. 기존 데이터가 있으면 덮어쓰지 않습니다.
+6. **초대 링크**는 터미널에 표시된 data/backup-…/netlify-link.txt 안에 있습니다. 두 분만 이 주소를 사용하세요. 링크의 # 뒤 문자열까지 필요합니다. 두 기기에서 메일 인증 후 같은 내역이 보이는지 확인하세요. 일반 주소만 열면 입장할 수 없습니다.
+
+## 사용 및 확인
+
+- 온라인에서는 자기 변경을 저장 직후 반영하고 상대방 변경을 화면이 보일 때 약 15초마다 확인합니다. 인증 세션은 24시간입니다. 로컬과 온라인은 별도이며 이전 후에는 온라인에서 관리하세요.
+- 엑셀은 원본 사본입니다. 앱 변경 사항은 Supabase의 wedding_rows에 별도로 보존됩니다. 이전 직전의 로컬 백업은 이후 변경을 포함하지 않습니다. 정기적으로 온라인 DB도 백업하세요.
+- 무료 플랜의 메일·요청·대역폭 제한 및 비활성 프로젝트 중단 여부는 각 서비스의 사용량 화면에서 확인하세요.
+- 개발 검증은 `npm ci`, `npm run build`, `node --test tests/netlify.test.mjs` 순으로 실행합니다. `python3 supabase_transfer.py`는 로컬 백업과 이전 준비만 수행하며 외부 전송은 하지 않습니다.
+- 기존 Mac에서 `python3 server.py`로 실행할 때는 로컬 DB를 사용합니다. Netlify 배포에 Docker나 Render는 필요 없습니다.
+
+<details>
+<summary>기존 Render 배포 및 로컬 개발 참고</summary>
+
+
 
 1. 현재 프로젝트 폴더에서 Git준비.command를 더블클릭하세요. 기존 작업 파일은 그대로 두고 첫 커밋을 연결합니다. 이미 Git을 사용 중이라면 생략하세요.
 2. GitHub Desktop에서 File → Add Local Repository로 이 폴더를 선택하고 Publish repository에서 **Keep this code private**를 체크하세요. 저장소에 .env, data, 원본 엑셀, DB가 없는지 확인하세요.
@@ -24,3 +57,5 @@ LOCAL_TEST=1은 이 Mac의 data 폴더에 코드를 쓰는 로컬 테스트 전�
 ## 검증
 
 `python3 transfer.py`는 로컬 백업만 만듭니다. 빌드 및 백업 후 `PYTHONPATH=. python3 tests/check.py`와 `PYTHONPATH=. python3 tests/cloud_check.py`를 실행합니다. 실제 데이터 이전에는 --send 옵션과 본인 서버 확인이 필요합니다.
+
+</details>
