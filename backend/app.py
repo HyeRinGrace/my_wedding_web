@@ -9,7 +9,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, ConfigDict
 from .importer import read, initial, meetings
-
+# 
 load_dotenv('.env')
 env=os.environ
 people={env[k].strip().lower():v for k,v in [('BRIDE','신부'),('GROOM','신랑')]}
