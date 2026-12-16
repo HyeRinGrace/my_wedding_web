@@ -131,3 +131,12 @@ aside .expenseRow{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:3px 
 aside .expenseRow div{grid-column:1;overflow-wrap:anywhere}
 aside .expenseRow b{grid-column:1;grid-row:2}
 aside .expenseRow .edit{grid-column:2;grid-row:1/3}
+
+.calendarLink{margin:0 0 14px;padding:0 16px;border:1px solid #ebdfd0;background:#fffefa;border-radius:16px}
+.calendarLink summary{background:none;padding:9px 0;color:#604635}
+.calendarLink summary strong{display:inline-block;background:#ffec94;color:#533b19;padding:3px 9px;margin-right:5px;border-radius:8px}
+.calendarLink p{margin:4px 0 12px}
+.calendarActions{display:flex;gap:6px;flex-wrap:wrap}
+.calendarActions button{background:#f3e9dc}
+.calendarActions button:first-child{background:#fee56c;color:#4b351e}
+.calendarLink small{margin:10px 0 14px}

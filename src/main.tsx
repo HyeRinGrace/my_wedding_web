@@ -1,10 +1,11 @@
+import CalendarLink from './CalendarLink'
 import {useState,useEffect,useRef,FormEvent} from 'react'
 import {createRoot} from 'react-dom/client'
 import './style.css'
 
 type Kind='event'|'task'|'expense'
 interface Item {id:number;kind:Kind;title:string;memo:string;date:string;endDate?:string;category:string;person:string;amount:number;done:boolean}
-interface State {role:string;brideName:string;groomName:string;wedding:string;items:Item[]}
+interface State {calendarEnabled?:boolean;role:string;brideName:string;groomName:string;wedding:string;items:Item[]}
 interface Sheet {name:string;rows:Record<string,Record<string,string|number>>;images:number[]}
 const won=(n:number)=>n.toLocaleString('ko-KR')+'원'
 const iso=(d:Date)=>[d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-')
@@ -101,6 +102,7 @@ function App(){
  const [data,set]=useState<State|null>(null),[err,fail]=useState(''),[tab,go]=useState(0),[draft,edit]=useState<Item|null>(null),[busy,wait]=useState(false)
  const [month,move]=useState(today.slice(0,7)),[filter,choose]=useState('')
  const serial=useRef(0)
+ const [changes,markChange]=useState(0)
  async function refresh(){
  const n=++serial.current
  try{const v=await api('state');if(n===serial.current){set(v);fail('')}}catch(e){if(n!==serial.current)return;if((e as Error).message==='401'){edit(null);set(null);}else fail('연결을 확인하고 있어요.')}
@@ -134,6 +136,7 @@ function App(){
  const updated=await api('events/'+item.id+'/delete',{})
  serial.current++
  set(updated)
+ markChange(n=>n+1)
  edit(null)
  }catch(e){alert((e as Error).message)}finally{wait(false)}
  }
@@ -141,6 +144,7 @@ function App(){
  if(busy)return
  wait(true)
  try{const v=await api('save',item);serial.current++;set(v);edit(null)
+ if(item.kind==='event')markChange(n=>n+1)
  if(item.kind==='event'&&item.date&&!inMonth(item,month))move(item.date.slice(0,7))
  if(item.kind==='expense'&&filter)choose(item.category)
  }catch(e){alert((e as Error).message)}finally{wait(false)}
@@ -159,6 +163,9 @@ function App(){
  return <><nav><em>Our Vows</em><div>{['대시보드','체크리스트','지출 내역','원본 자료'].map((t,i)=><button key={i} className={tab===i?'active':''} onClick={()=>go(i)}>{t}</button>)}</div>
  <button onClick={async()=>{await api('logout',{});location.reload()}}>{role} · 나가기</button></nav>
  <main className="layout"><div className="content">
+ {data.calendarEnabled!==undefined&&<CalendarLink key={role} enabled={data.calendarEnabled}
+  name={nameOf(role)} request={api} changes={changes}
+  count={items.filter(i=>i.kind==='event'&&i.date&&(!i.person||i.person===role)).length}/>}
  {err&&<p>{err}</p>}
  {tab===0?<><div className="hero"><Bouquet/><small>OUR WEDDING DAY　 /　 {wedding.replaceAll('-','. ')}</small><h1>{groomName}와 {brideName}의 결혼 준비</h1><strong>{left===0?'D-DAY':left>0?'D−'+left:'D+'+(-left)}</strong></div>
  <section><header><div><button aria-label="이전 달" onClick={()=>move(iso(new Date(year,m-2,1)).slice(0,7))}>‹</button><h2>{year}년 {m}월</h2><button aria-label="다음 달" onClick={()=>move(iso(new Date(year,m,1)).slice(0,7))}>›</button></div>

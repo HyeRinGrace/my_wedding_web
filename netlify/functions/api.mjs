@@ -1,40 +1,16 @@
+import {ApiError,check,remote} from '../lib/database.mjs'
+import {calendarAction, calendarReady} from '../lib/calendar.mjs'
 import { createHash, randomBytes } from 'node:crypto'
 
 export const config = { path: [
   '/api/login', '/api/logout', '/api/state', '/api/source', '/api/save',
-  '/api/file/:id', '/api/events/:id/delete'
+  '/api/kakao/:action', '/api/file/:id', '/api/events/:id/delete'
 ] }
 const digest = value => createHash('sha256').update(value).digest('hex')
 const cookieName = '__Host-wedding'
 const cookie = value => cookieName+'='+value+'; Secure; HttpOnly; Path=/; SameSite=Strict; Max-Age='+(value?86400:0)
 const noCache = {'Cache-Control':'private, no-store'}
 const json = (data,headers={}) => Response.json(data,{headers:{...noCache,...headers}})
-class ApiError extends Error {
-  constructor(status,message) { super(message); this.status=status }
-}
-function check(condition,status=400,message='입력 내용을 확인해 주세요.') {
-  if(!condition) throw new ApiError(status,message)
-}
-async function remote(path,method='GET',data,prefer='') {
-  const url=process.env.SUPABASE_URL?.trim()
-  const key=process.env.SUPABASE_SECRET_KEY?.trim()
-  check(/^https:\/\/[a-z0-9-]+\.supabase\.co\/?$/.test(url),503,'Netlify의 SUPABASE_URL 설정을 확인해 주세요.')
-  check(key?.startsWith('sb_secret_'),503,'Netlify의 SUPABASE_SECRET_KEY 설정을 확인해 주세요.')
-  const headers={apikey:key,'Content-Type':'application/json'}
-  if(prefer) headers.Prefer=prefer
-  const res=await fetch(url.replace(/\/$/,'')+path,{
-    method,headers,redirect:'error',body:data===undefined?undefined:JSON.stringify(data)
-  })
-  if(!res.ok){
-    if(res.status===429) throw new ApiError(429,'잠시 후 인증 코드를 다시 요청해 주세요.')
-    if(res.status===401) throw new ApiError(503,'Supabase 프로젝트 주소와 비밀키가 일치하는지 확인해 주세요.')
-    if(path==='/auth/v1/otp') throw new ApiError(503,'인증 메일을 보내지 못했어요. Supabase의 이메일 계정과 SMTP 설정을 확인해 주세요.')
-    if(path==='/auth/v1/verify') throw new ApiError(400,'인증 코드가 만료되었거나 일치하지 않아요.')
-    throw new ApiError(503,'서버 설정과 연결을 확인해 주세요.')
-  }
-  const text=await res.text()
-  return text?JSON.parse(text):null
-}
 const rows=(query,method,body,prefer)=>remote('/rest/v1/wedding_rows'+query,method,body,prefer)
 const sessions=(query,method,body)=>remote('/rest/v1/wedding_sessions'+query,method,body)
 async function record(id) {
@@ -106,7 +82,7 @@ async function state(role){
     upper='&id=lt.'+page.at(-1).id
   }
   const {brideName,groomName,wedding}=await record(0)
-  return json({role,items,brideName,groomName,wedding})
+  return json({role,items,brideName,groomName,wedding,calendarEnabled:calendarReady()})
 }
 async function handle(req){
   const {pathname,origin}=new URL(req.url)
@@ -126,6 +102,9 @@ async function handle(req){
   }
   const [active]=await sessions(session+'&select=person&expires_at=gt.now')
   check(active,401,'인증이 필요합니다.')
+  if(post&&pathname.startsWith('/api/kakao/')){
+    return json(await calendarAction(pathname.split('/').pop(),active.person,session,await req.json()))
+  }
   if(!post&&pathname==='/api/source')return json(await record(-1))
   const file=pathname.match(/^\/api\/file\/([0-7])$/)
   if(!post&&file){
