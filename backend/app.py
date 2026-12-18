@@ -1,4 +1,4 @@
-import os, secrets, sqlite3, json, time, smtplib, ssl, zipfile, threading
+import os, re, secrets, sqlite3, json, time, smtplib, ssl, zipfile, threading
 from datetime import date
 from email.message import EmailMessage
 from pathlib import Path
@@ -127,14 +127,17 @@ def state(role=Depends(auth)):
 class Item(BaseModel):
     model_config=ConfigDict(str_strip_whitespace=True)
     id:int=0
-    kind:Literal['event','expense','task']
+    kind:Literal['event','expense','task','trip']
     title:str=Field(min_length=1,max_length=160)
     memo:str=Field('',max_length=3000)
     category:str=Field('',max_length=40)
     date:str=''
     endDate:str=''
+    time:str=''
+    place:str=Field('',max_length=80)
+    transport:str=Field('',max_length=120)
     amount:int=Field(0,ge=0,le=99999999999)
-    person:str=''
+    person:str=Field('',max_length=8)
     done:bool=False
 
 @app.post('/api/save')
@@ -151,6 +154,14 @@ def save(item:Item,role=Depends(auth)):
         except ValueError: raise HTTPException(400,'날짜를 확인해 주세요.')
     if item.kind=='expense' and (item.amount<1 or not item.category):
         raise HTTPException(400,'금액과 입력자를 확인해 주세요.')
+    if item.kind=='trip':
+        if item.category not in ('일정','예산','선물'):
+            raise HTTPException(400,'신혼여행 기록 유형을 확인해 주세요.')
+        if item.time and not re.fullmatch(r'([01]\d|2[0-3]):[0-5]\d',item.time):
+            raise HTTPException(400,'시간을 확인해 주세요.')
+        if item.date:
+            try: item.date=date.fromisoformat(item.date).isoformat()
+            except ValueError: raise HTTPException(400,'날짜를 확인해 주세요.')
     body=item.model_dump_json(exclude={'id','kind'})
     with lock,db:
         if item.kind=='expense' and item.person not in people.values():
@@ -169,6 +180,14 @@ def delete_event(event_id:int,role=Depends(auth)):
         deleted=db.execute("DELETE FROM items WHERE kind='event' AND id=?", (event_id,))
         if not deleted.rowcount:
             raise HTTPException(404,'이미 삭제됐거나 찾을 수 없는 일정입니다.')
+    return state(role)
+
+@app.post('/api/trips/{trip_id}/delete')
+def delete_trip(trip_id:int,role=Depends(auth)):
+    with lock,db:
+        deleted=db.execute("DELETE FROM items WHERE kind='trip' AND id=?",(trip_id,))
+        if not deleted.rowcount:
+            raise HTTPException(404,'이미 삭제됐거나 찾을 수 없는 기록입니다.')
     return state(role)
 
 @app.get('/api/instance')

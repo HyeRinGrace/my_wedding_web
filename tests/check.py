@@ -111,6 +111,28 @@ async def check():
         assert next(r for r in rows if r['id']==saved['id'])['endDate']=='2027-02-06'
         await call(path%saved['id'],{},y)
         assert all(r['id']!=saved['id'] for r in await items())
+        stop=dict(kind='trip',category='일정',title='나리타 공항',date='2027-02-01',time='09:30',place='나리타 공항',transport='KE901 인천→나리타')
+        await call('/api/save',dict(stop,category='기타'),x,status=400)
+        await call('/api/save',dict(stop,time='25:00'),x,status=400)
+        await call('/api/save',dict(stop,date='2027-02-30'),x,status=400)
+        await call('/api/save',stop,x)
+        savedStop=(await items())[0]
+        assert savedStop['kind']=='trip' and savedStop['time']=='09:30' and savedStop['place']=='나리타 공항'
+        await call('/api/save',dict(savedStop,time=''),x)
+        assert not (await items())[0]['time']
+        await call('/api/save',dict(kind='trip',category='예산',title='신혼여행 예산',amount=5000000),x)
+        await call('/api/save',dict(kind='trip',category='선물',title='스카프',person='외숙모',amount=80000,done=True),x)
+        gift=next(r for r in await items() if r['category']=='선물')
+        await call('/api/save',dict(gift,done=False),y)
+        assert not next(r for r in (await items()) if r['id']==gift['id'])['done']
+        tpath='/api/trips/%d/delete'
+        await call(tpath%savedStop['id'],{},status=401)
+        for kind in ('event','task','expense'):
+            other=next(r for r in (await items()) if r['kind']==kind)
+            await call(tpath%other['id'],{},x,status=404)
+        await call(tpath%savedStop['id'],{},x)
+        assert all(r['id']!=savedStop['id'] for r in await items())
+        await call(tpath%savedStop['id'],{},x,status=404)
         await call('/api/logout',{},x)
         await call('/api/state',cookie=x,status=401)
         print('PASS',len(initial))

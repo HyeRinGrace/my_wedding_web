@@ -46,12 +46,15 @@ async function exchange(fields,previous){
 }
 
 export function calendarEvent(body){
+  const trip=body.kind==='trip'
   const end=new Date((body.endDate||body.date)+'T00:00:00Z')
   end.setUTCDate(end.getUTCDate()+1)
-  const title='['+(body.person||'함께')+'] '+body.title
+  const title='['+(body.person||'함께')+'] '+(trip&&body.time?body.time+' ':'')+body.title
   return {
     title:Array.from(title).slice(0,50).join(''),
-    description:[body.category,body.title,body.memo].filter(Boolean).join('\n'),
+    description:(trip
+      ?['신혼여행 일정',body.time,body.place&&'📍 '+body.place,body.memo,body.transport&&'↳ 이동 · '+body.transport]
+      :[body.category,body.title,body.memo]).filter(Boolean).join('\n'),
     time:{start_at:body.date+'T00:00:00Z',end_at:end.toISOString().replace('.000Z','Z'),
       all_day:true,time_zone:'Asia/Seoul'}
   }
@@ -81,13 +84,13 @@ async function connect(role,session,{state,code}){
 
 // Read the latest event for each queued ID. A newer revision stays pending.
 async function push(role,job,access){
-  const [row]=await remote('/rest/v1/wedding_rows?id=eq.'+job.item+'&kind=eq.event&select=body')
+  const [row]=await remote('/rest/v1/wedding_rows?id=eq.'+job.item+'&kind=in.(event,trip)&select=kind,body')
   const body=row?.body
-  const wanted=body?.date&&(!body.person||body.person===role)
+  const wanted=body?.date&&(row.kind==='trip'?body.category==='일정':(!body.person||body.person===role))
   const target=queue(role)+'&item=eq.'+job.item
   let id=job.remote_id
   if(wanted){
-    const params={event:JSON.stringify(calendarEvent(body))}
+    const params={event:JSON.stringify(calendarEvent({...body,kind:row.kind}))}
     if(id)params.event_id=id
     else params.calendar_id='primary'
     const result=await kakao('/v2/api/calendar/'+(id?'update/event/host':'create/event'),params,access)

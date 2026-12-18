@@ -27,6 +27,7 @@ grant select,update on public.wedding_kakao to service_role;
 grant select,update,insert,delete on public.wedding_push to service_role;
 
 -- Keep remote IDs even when the source event is deleted or reassigned.
+-- Wedding events and honeymoon itinerary (trip/일정) rows are synced; budget/gift trips are not.
 create or replace function public.wedding_enqueue() returns trigger
 language plpgsql set search_path = '' as $$
 declare
@@ -34,10 +35,10 @@ declare
   target jsonb;
 begin
   if tg_op = 'DELETE' then
-    if old.kind <> 'event' then return old; end if;
+    if old.kind <> 'event' and not (old.kind = 'trip' and coalesce(old.body->>'category','') = '일정') then return old; end if;
     source_id := old.id;
   else
-    if new.kind <> 'event' then return new; end if;
+    if new.kind <> 'event' and not (new.kind = 'trip' and coalesce(new.body->>'category','') = '일정') then return new; end if;
     source_id := new.id;
     target := new.body;
   end if;
@@ -58,7 +59,8 @@ create or replace function public.wedding_bulk(p_person text) returns void
 language sql set search_path = '' as $$
   insert into public.wedding_push as q (person,item)
   select k.person,r.id from public.wedding_kakao k cross join public.wedding_rows r
-  where k.person=p_person and k.credentials is not null and r.kind='event'
+  where k.person=p_person and k.credentials is not null
+    and (r.kind='event' or (r.kind='trip' and r.body->>'category'='일정'))
     and coalesce(r.body->>'date','') <> '' and coalesce(r.body->>'person','') in ('',k.person)
   on conflict(person,item) do update set revision=q.revision+1,pending=true,attempted_at='-infinity';
 $$;

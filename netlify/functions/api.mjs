@@ -4,7 +4,7 @@ import { createHash, randomBytes } from 'node:crypto'
 
 export const config = { path: [
   '/api/login', '/api/logout', '/api/state', '/api/source', '/api/save',
-  '/api/kakao/:action', '/api/file/:id', '/api/events/:id/delete'
+  '/api/kakao/:action', '/api/file/:id', '/api/events/:id/delete', '/api/trips/:id/delete'
 ] }
 const digest = value => createHash('sha256').update(value).digest('hex')
 const cookieName = '__Host-wedding'
@@ -43,9 +43,9 @@ function validDay(value){
 }
 async function save(input){
   const {id=0,kind}=input
-  check(Number.isSafeInteger(id)&&id>=0&&['event','expense','task'].includes(kind))
+  check(Number.isSafeInteger(id)&&id>=0&&['event','expense','task','trip'].includes(kind))
   const body={}
-  for(const [field,max] of Object.entries({title:160,memo:3000,category:40,person:8,date:10,endDate:10})){
+  for(const [field,max] of Object.entries({title:160,memo:3000,category:40,person:8,date:10,endDate:10,time:5,place:80,transport:120})){
     const value=input[field]??''
     check(typeof value==='string'&&value.length<=max)
     body[field]=value.trim()
@@ -63,6 +63,14 @@ async function save(input){
       check((await record(id)).person==='원본')
     }
     body.amount=input.amount
+  }else if(kind==='trip'){
+    check(['일정','예산','선물'].includes(body.category),400,'신혼여행 기록 유형을 확인해 주세요.')
+    check(!body.date||validDay(body.date),400,'날짜를 확인해 주세요.')
+    check(!body.time||/^([01]\d|2[0-3]):[0-5]\d$/.test(body.time),400,'시간을 확인해 주세요.')
+    check(input.amount===undefined||(Number.isSafeInteger(input.amount)&&input.amount>=0&&input.amount<=99999999999),400,'금액을 확인해 주세요.')
+    check(input.done===undefined||typeof input.done==='boolean',400,'구매 완료 여부를 확인해 주세요.')
+    body.amount=input.amount===undefined?0:input.amount
+    body.done=input.done===undefined?false:input.done
   }else{
     check(typeof input.done==='boolean')
     body.done=input.done
@@ -114,10 +122,14 @@ async function handle(req){
     return new Response(Buffer.from(content,'base64'),{headers:{...noCache,...headers}})
   }
   const event=pathname.match(/^\/api\/events\/([1-9]\d*)\/delete$/)
+  const trip=pathname.match(/^\/api\/trips\/([1-9]\d*)\/delete$/)
   if(post&&pathname==='/api/save')await save(await req.json())
   else if(post&&event){
     const removed=await rows('?id=eq.'+event[1]+'&kind=eq.event','DELETE',undefined,'return=representation')
     check(removed.length===1,404,'이미 삭제된 일정입니다.')
+  }else if(post&&trip){
+    const removed=await rows('?id=eq.'+trip[1]+'&kind=eq.trip','DELETE',undefined,'return=representation')
+    check(removed.length===1,404,'이미 삭제된 기록입니다.')
   }else check(!post&&pathname==='/api/state',404)
   return state(active.person)
 }

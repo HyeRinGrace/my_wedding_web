@@ -77,7 +77,7 @@ export default function CalendarLink({enabled,name,count,changes,request}:Props)
   return <details className="calendarLink" ref={details}>
     <summary><strong>톡캘린더</strong> {name} · {label}</summary>
     {!enabled?<p>배포 서버에서 카카오 앱 설정을 완료하면 연결할 수 있어요.</p>:<>
-      <p>{name} 담당 일정과 함께하는 일정의 제목·유형·날짜·메모를 내 카카오 기본 캘린더로 보내요. 톡캘린더에서 변경한 내용은 여기에 반영되지 않아요.</p>
+      <p>{name} 담당 일정과 함께하는 일정, 그리고 신혼여행 일정의 제목·시간·장소·메모를 내 카카오 기본 캘린더로 보내요. 톡캘린더에서 변경한 내용은 여기에 반영되지 않아요.</p>
       <div className="calendarActions">
         <button disabled={busy} onClick={()=>run('authorize')}>{status?.connected?'다시 연결':'카카오 계정 연결'}</button>
         {status?.connected&&<>

@@ -1,1 +1,1 @@
-export default {publicDir:false}
+export default {}

@@ -59,8 +59,8 @@ test('session-bound OAuth, assignment, updates, retries, deletion and disconnect
       return json([job])
     }
     if(pathname.endsWith('/wedding_rows')){
-      const body=source.get(Number(q.get('id').slice(3)))
-      return json(body?[{body}]:[])
+      const row=source.get(Number(q.get('id').slice(3)))
+      return json(row?[{kind:row.kind??'event',body:row}]:[])
     }
     throw Error('unexpected path: '+pathname)
   })
@@ -99,6 +99,18 @@ test('session-bound OAuth, assignment, updates, retries, deletion and disconnect
   retry=false
   await flush()
   assert.ok(sent.some(s=>s.owner==='1'&&s.method==='DELETE'&&s.event_id===sent[0].event_id))
+  source.set(2,{kind:'trip',category:'일정',date:'2027-02-01',time:'09:30',title:'나리타 공항',place:'나리타 공항',transport:'KE901 인천→나리타',person:'',memo:''})
+  source.set(3,{kind:'trip',category:'선물',date:'2027-02-01',title:'스카프',person:''})
+  for(const list of Object.values(jobs))list.push({item:2,revision:1,pending:true},{item:3,revision:1,pending:true})
+  const before=sent.length
+  await flush()
+  assert.equal(sent.length,before+2)
+  assert.ok(sent.slice(before).every(s=>s.pathname.endsWith('/create/event')))
+  source.get(2).category='선물'
+  for(const list of Object.values(jobs))for(const job of list)if(job.item===2)job.pending=true
+  await flush()
+  assert.equal(sent.length,before+4)
+  assert.ok(sent.slice(before+2).every(s=>s.method==='DELETE'))
   source.delete(1)
   mark()
   await flush()
